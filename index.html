@@ -192,7 +192,12 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 <!-- ============ ADD A DISC ============ -->
 <section class="tile" id="adddisc">
 <h2>Add a disc</h2>
-<div><label class="lbl" for="dname">Disc name <span class="req">(required)</span></label><input id="dname" class="fld" autocomplete="off" autocapitalize="words" placeholder="e.g. Destroyer"></div>
+<div class="ac">
+<label class="lbl" for="dname">Disc name <span class="req">(required)</span></label>
+<input id="dname" class="fld" autocomplete="off" autocapitalize="words" placeholder="e.g. Destroyer" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="namelist">
+<ul class="aclist" id="namelist" role="listbox"></ul>
+<p id="namefill" style="display:none;margin:6px 0 0;font-size:12px;color:var(--green)"></p>
+</div>
 <div class="ac">
 <label class="lbl" for="dbrand">Brand</label>
 <input id="dbrand" class="fld" autocomplete="off" autocapitalize="words" placeholder="Start typing any part of the name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="brandlist">
@@ -277,6 +282,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="discs.js"></script>
 <script>
 'use strict';
 /* ================= CONFIG ================= */
@@ -302,9 +308,11 @@ const BRANDS = {
   'Daredevil Discs': [], 'EV-7': [], 'Loft Discs': [], 'Divergent Discs': [], 'Finish Line Discs': [],
   'DGA': [], 'Hyzerbomb': [], 'Wild Discs': []
 };
+const DISC_DB = window.DISC_DB || [];
+DISC_DB.forEach((r) => { if (r[1] && !BRANDS[r[1]]) BRANDS[r[1]] = []; });
 const TYPES = [['Putter','Putters'],['Midrange','Midranges'],['Fairway driver','Fairway drivers'],['Distance driver','Distance drivers']];
 const TYPE_FLIGHT = {'Putter':[2,3,0,1],'Midrange':[5,5,0,1],'Fairway driver':[7,5,0,2],'Distance driver':[12,5,-1,2]};
-const FLIGHT = [['speed','Speed',1,15,0.5],['glide','Glide',1,7,0.5],['turn','Turn',-5,1,0.5],['fade','Fade',0,5,0.5]];
+const FLIGHT = [['speed','Speed',1,15,0.5],['glide','Glide',1,8,0.5],['turn','Turn',-5,2,0.5],['fade','Fade',0,6,0.5]];
 
 /* ================= STATE ================= */
 const $ = (id) => document.getElementById(id);
@@ -511,6 +519,7 @@ let newDisc;
 function resetDisc() {
   newDisc = { type: null, speed: 7, glide: 5, turn: 0, fade: 1 };
   ['dname', 'dbrand', 'dplastic', 'dweight'].forEach((id) => $(id).value = '');
+  $('namefill').style.display = 'none';
   renderTypes(); renderFlight(); plasticHint();
 }
 function hslHex(h, s, l) {
@@ -578,6 +587,41 @@ function plasticHint() {
 autocomplete($('dbrand'), $('brandlist'), () => Object.keys(BRANDS).sort(), () => { plasticHint(); $('dplastic').focus(); });
 $('dbrand').addEventListener('input', plasticHint);
 autocomplete($('dplastic'), $('plasticlist'), () => { const b = brandKey(); return b ? BRANDS[b] : []; });
+
+/* disc name lookup: fills brand, type and flight numbers from the disc database */
+(function () {
+  const input = $('dname'), list = $('namelist');
+  const close = () => { list.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); };
+  const show = () => {
+    const q = input.value.trim().toLowerCase();
+    if (q.length < 2) { close(); return; }
+    const hits = [];
+    DISC_DB.forEach((r, i) => { const n = r[0].toLowerCase(); const p = n.indexOf(q); if (p >= 0) hits.push([p === 0 ? 0 : 1, n.length, i]); });
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const top = hits.slice(0, 12);
+    if (!top.length) { close(); return; }
+    list.innerHTML = top.map(([, , i]) => {
+      const r = DISC_DB[i];
+      return `<li role="option" data-i="${i}">${highlight(r[0], input.value.trim())}<span style="color:var(--mute);font-size:13px"> · ${esc(r[1] || 'Other')} · ${r[3]}/${r[4]}/${r[5]}/${r[6]}</span></li>`;
+    }).join('');
+    list.classList.add('open'); input.setAttribute('aria-expanded', 'true');
+  };
+  input.addEventListener('input', () => { $('namefill').style.display = 'none'; show(); });
+  input.addEventListener('focus', show);
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  list.addEventListener('click', (e) => {
+    const li = e.target.closest('li'); if (!li) return;
+    const r = DISC_DB[+li.dataset.i];
+    input.value = r[0];
+    $('dbrand').value = r[1] || '';
+    newDisc.type = r[2];
+    [['speed', 3], ['glide', 4], ['turn', 5], ['fade', 6]].forEach(([k, j]) => { if (typeof r[j] === 'number') newDisc[k] = r[j]; });
+    renderTypes(); renderFlight(); plasticHint(); close();
+    $('namefill').textContent = 'Brand, type and flight numbers filled in. Change anything that doesn’t match yours.';
+    $('namefill').style.display = '';
+  });
+})();
 
 $('savedisc').onclick = () => {
   const name = $('dname').value.trim();
